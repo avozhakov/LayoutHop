@@ -17,12 +17,16 @@ Move `build/LayoutHop.app` to `/Applications` and open it. Quit the running copy
 ## Set up the shortcut
 
 1. Add at least two input sources under **System Settings → Keyboard → Text Input**.
-2. Click the keyboard icon in the menu bar and choose **Enable Global Shortcut…**. Grant LayoutHop the requested permission under **Privacy & Security**, then reopen its menu.
+2. Click the keyboard icon in the menu bar and choose **Enable Input Monitoring…**. Enable LayoutHop under **System Settings → Privacy & Security → Input Monitoring**. If macOS asks you to quit and reopen the app, follow the prompt.
 3. To use a single tap of Fn/🌐, open **System Settings → Keyboard** and set **Press Fn key to** or **Press Globe key to** to **Do Nothing**. Press and release Fn to switch to the next enabled input source.
 
-To choose a different shortcut, select **Set Shortcut… → Record**. You can record a single key, a single modifier, or a combination such as `⌥ + Space` or `⌃ + ⇧`. Shortcuts made up entirely of modifier keys trigger when you release them.
+To choose a different shortcut, select **Settings… → Record**. You can record a single key, a single modifier, or a combination such as `⌥ + Space` or `⌃ + ⇧`. Shortcuts made up entirely of modifier keys trigger when you release them. For shortcuts that use an ordinary key, choose **Enable Global Shortcut…** if macOS needs additional permission to keep that key from reaching the active app.
 
-macOS handles Caps Lock and media keys. Secure input can temporarily suspend the global shortcut. LayoutHop runs locally and stores only your chosen shortcut.
+macOS handles Caps Lock and media keys. Secure input can temporarily suspend the global shortcut. LayoutHop runs locally and saves your shortcut and menu bar icon preference.
+
+## Hide the menu bar icon
+
+Choose **Hide Menu Bar Icon** in the LayoutHop menu. The shortcut keeps working in the background. To open settings while the icon is hidden, open LayoutHop from Finder again while the app is running. Use **Show Menu Bar Icon** to restore it.
 
 ## Project structure
 

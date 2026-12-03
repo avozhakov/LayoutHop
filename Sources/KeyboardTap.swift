@@ -2,8 +2,45 @@ import AppKit
 import IOKit.hidsystem
 
 final class KeyboardTap {
+    enum Access {
+        case inputMonitoring
+        case postEvent
+
+        var options: CGEventTapOptions {
+            self == .inputMonitoring ? .listenOnly : .defaultTap
+        }
+
+        var isGranted: Bool {
+            switch self {
+            case .inputMonitoring: return CGPreflightListenEventAccess()
+            case .postEvent: return CGPreflightPostEventAccess()
+            }
+        }
+
+        var menuTitle: String {
+            self == .inputMonitoring ? "Enable Input Monitoring…" : "Enable Global Shortcut…"
+        }
+
+        var settingsURL: URL {
+            let pane = self == .inputMonitoring ? "Privacy_ListenEvent" : "Privacy_Accessibility"
+            return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!
+        }
+
+        func request() -> Bool {
+            switch self {
+            case .inputMonitoring: return CGRequestListenEventAccess()
+            case .postEvent: return CGRequestPostEventAccess()
+            }
+        }
+    }
+
     var shortcut = Shortcut.initial {
-        didSet { modifierGesture = ModifierGesture() }
+        didSet {
+            modifierGesture = ModifierGesture()
+            if tapAccess == .inputMonitoring && !shortcut.isModifierOnly {
+                stop()
+            }
+        }
     }
     var isPaused = false {
         didSet {
@@ -15,8 +52,13 @@ final class KeyboardTap {
     var onShortcut: (() -> Void)?
 
     private var port: CFMachPort?
+    private var tapAccess: Access?
     private var modifierGesture = ModifierGesture()
     private var swallowedKeys = Set<UInt16>()
+
+    var requiredAccess: Access {
+        shortcut.isModifierOnly ? .inputMonitoring : .postEvent
+    }
 
     var isReady: Bool {
         guard let port, CFMachPortIsValid(port) else { return false }
@@ -29,6 +71,7 @@ final class KeyboardTap {
             updateTap()
             return isReady
         }
+        guard let access = authorizedAccess else { return false }
         let events: [CGEventType] = [
             .keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown,
             .otherMouseDown, .scrollWheel
@@ -37,7 +80,7 @@ final class KeyboardTap {
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .defaultTap,
+            options: access.options,
             eventsOfInterest: mask,
             callback: { _, type, event, context in
                 guard let context else { return Unmanaged.passUnretained(event) }
@@ -49,13 +92,28 @@ final class KeyboardTap {
             return false
         }
         self.port = port
+        tapAccess = access
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         updateTap()
         return isReady
     }
 
     deinit {
+        stop()
+    }
+
+    private var authorizedAccess: Access? {
+        let preferred = requiredAccess
+        if preferred.isGranted { return preferred }
+        // Keep existing active-filter grants usable for modifier-only shortcuts.
+        if preferred == .inputMonitoring && Access.postEvent.isGranted { return .postEvent }
+        return nil
+    }
+
+    private func stop() {
         if let port { CFMachPortInvalidate(port) }
+        port = nil
+        tapAccess = nil
     }
 
     private func updateTap() {
