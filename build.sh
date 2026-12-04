@@ -23,7 +23,9 @@ for arch in arm64 x86_64; do
 done
 xcrun lipo -create "$stage/$product-arm64" "$stage/$product-x86_64" \
     -output "$app/Contents/MacOS/$product"
-/usr/bin/codesign --sign - --timestamp=none "$app"
+# An ad-hoc signature changes with every build, so macOS forgets the granted permissions.
+# Set SIGN_IDENTITY to a code signing certificate name to keep them across rebuilds.
+/usr/bin/codesign --force --sign "${SIGN_IDENTITY:--}" --timestamp=none "$app"
 
 rm -rf "$output/$product.app"
 mv "$app" "$output/$product.app"

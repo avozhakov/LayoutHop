@@ -12,7 +12,13 @@ You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --ins
 bash build.sh
 ```
 
-Move `build/LayoutHop.app` to `/Applications` and open it. Quit the running copy before updating. macOS may ask you to grant permission again after a rebuild.
+Move `build/LayoutHop.app` to `/Applications` and open it. Quit the running copy before updating.
+
+By default the app gets an ad-hoc signature, which changes with every build. macOS then stops recognizing the permission you granted earlier: LayoutHop still looks enabled in **Privacy & Security**, but the shortcut does not work. Remove LayoutHop from the list with **−** and grant the permission again. To keep permissions across rebuilds, create a code signing certificate once in **Keychain Access → Certificate Assistant → Create a Certificate…** (type **Code Signing**) and build with its name:
+
+```sh
+SIGN_IDENTITY="LayoutHop Local" bash build.sh
+```
 
 ## Set up the shortcut
 
@@ -20,13 +26,20 @@ Move `build/LayoutHop.app` to `/Applications` and open it. Quit the running copy
 2. Click the keyboard icon in the menu bar and choose **Enable Input Monitoring…**. Enable LayoutHop under **System Settings → Privacy & Security → Input Monitoring**. If macOS asks you to quit and reopen the app, follow the prompt.
 3. To use a single tap of Fn/🌐, open **System Settings → Keyboard** and set **Press Fn key to** or **Press Globe key to** to **Do Nothing**. Press and release Fn to switch to the next enabled input source.
 
-To choose a different shortcut, select **Settings… → Record**. You can record a single key, a single modifier, or a combination such as `⌥ + Space` or `⌃ + ⇧`. Shortcuts made up entirely of modifier keys trigger when you release them. For shortcuts that use an ordinary key, choose **Enable Global Shortcut…** if macOS needs additional permission to keep that key from reaching the active app.
+To choose a different shortcut, select **Settings… → Record**. You can record a single key, a single modifier, or a combination such as `⌥ + Space` or `⌃ + ⇧`. Shortcuts made up entirely of modifier keys trigger when you release them. For shortcuts that use an ordinary key, choose **Enable Global Shortcut…** and enable LayoutHop under **Privacy & Security → Accessibility**.
 
-macOS handles Caps Lock and media keys. Secure input can temporarily suspend the global shortcut. LayoutHop runs locally and saves your shortcut and menu bar icon preference.
+| Shortcut | Permission | Why |
+| --- | --- | --- |
+| Modifiers only, such as Fn/🌐 or Right ⌘ | Input Monitoring | LayoutHop only observes modifier presses and lets them through. |
+| Includes an ordinary key, such as `⌥ + Space` | Accessibility | LayoutHop must keep the key from reaching the active app, which Input Monitoring does not allow. |
+
+An Accessibility grant also works for modifier-only shortcuts. LayoutHop checks for the permission every few seconds until it is granted, so you do not need to restart the app.
+
+macOS handles Caps Lock and media keys. Secure input can temporarily suspend the global shortcut. LayoutHop runs locally and saves only your shortcut.
 
 ## Hide the menu bar icon
 
-Choose **Hide Menu Bar Icon** in the LayoutHop menu. The shortcut keeps working in the background. To open settings while the icon is hidden, open LayoutHop from Finder again while the app is running. Use **Show Menu Bar Icon** to restore it.
+macOS controls whether the icon is shown. On macOS 26 or later, turn off LayoutHop under **System Settings → Menu Bar → Allow in the Menu Bar**. The shortcut keeps working in the background. To open settings while the icon is hidden, open LayoutHop from Finder again while the app is running.
 
 ## Project structure
 

@@ -3,7 +3,6 @@ import Carbon
 
 final class ShortcutWindow: NSWindow {
     var onSave: ((Shortcut) -> Void)?
-    var onMenuBarVisibilityChange: ((Bool) -> Void)?
     var onPermissionRequest: (() -> Void)?
 
     private var shortcut: Shortcut
@@ -14,9 +13,6 @@ final class ShortcutWindow: NSWindow {
     private lazy var recordButton = NSButton(
         title: "Record", target: self, action: #selector(toggleRecording)
     )
-    private lazy var menuBarCheckbox = NSButton(
-        checkboxWithTitle: "Show Menu Bar Icon", target: self, action: #selector(toggleMenuBarIcon)
-    )
     private lazy var permissionButton = NSButton(
         title: "Enable Global Shortcut…", target: self, action: #selector(requestPermission)
     )
@@ -24,7 +20,7 @@ final class ShortcutWindow: NSWindow {
     init(shortcut: Shortcut) {
         self.shortcut = shortcut
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 230),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 190),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         title = "LayoutHop"
@@ -42,7 +38,7 @@ final class ShortcutWindow: NSWindow {
 
         let content = NSView()
         contentView = content
-        for view in [titleLabel, shortcutLabel, instructions, menuBarCheckbox, permissionButton, recordButton] {
+        for view in [titleLabel, shortcutLabel, instructions, permissionButton, recordButton] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -55,11 +51,9 @@ final class ShortcutWindow: NSWindow {
             instructions.topAnchor.constraint(equalTo: shortcutLabel.bottomAnchor, constant: 10),
             instructions.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             instructions.trailingAnchor.constraint(equalTo: shortcutLabel.trailingAnchor),
-            menuBarCheckbox.topAnchor.constraint(equalTo: instructions.bottomAnchor, constant: 16),
-            menuBarCheckbox.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             recordButton.trailingAnchor.constraint(equalTo: shortcutLabel.trailingAnchor),
             recordButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -18),
-            recordButton.topAnchor.constraint(greaterThanOrEqualTo: menuBarCheckbox.bottomAnchor, constant: 8),
+            recordButton.topAnchor.constraint(greaterThanOrEqualTo: instructions.bottomAnchor, constant: 16),
             permissionButton.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             permissionButton.trailingAnchor.constraint(lessThanOrEqualTo: recordButton.leadingAnchor, constant: -8),
             permissionButton.centerYAnchor.constraint(equalTo: recordButton.centerYAnchor)
@@ -67,17 +61,9 @@ final class ShortcutWindow: NSWindow {
         updateLabels()
     }
 
-    func updateMenuBarVisibility(_ visible: Bool) {
-        menuBarCheckbox.state = visible ? .on : .off
-    }
-
     func updatePermissionButton(title: String?) {
         permissionButton.isHidden = title == nil
         if let title { permissionButton.title = title }
-    }
-
-    @objc private func toggleMenuBarIcon() {
-        onMenuBarVisibilityChange?(menuBarCheckbox.state == .on)
     }
 
     @objc private func requestPermission() {

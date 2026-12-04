@@ -3,12 +3,10 @@ import Carbon
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let settingsKey = "KeyboardShortcut"
-    private let iconVisibilityKey = "ShowMenuBarIcon"
     private let tap = KeyboardTap()
-    private let statusMenu = NSMenu()
     private var sources = InputSources()
-    private var statusItem: NSStatusItem?
-    private var statusVisibilityObservation: NSKeyValueObservation?
+    private var statusItem: NSStatusItem!
+    private var permissionTimer: Timer?
     private var shortcutWindow: ShortcutWindow?
     private let stateItem = NSMenuItem()
     private let permissionItem = NSMenuItem(
@@ -20,9 +18,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let settingsItem = NSMenuItem(
         title: "Settings…", action: #selector(showSettings), keyEquivalent: ""
     )
-    private let hideIconItem = NSMenuItem(
-        title: "Hide Menu Bar Icon", action: #selector(hideMenuBarIcon), keyEquivalent: ""
-    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let data = UserDefaults.standard.data(forKey: settingsKey),
@@ -33,12 +28,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             self?.switchLayout()
         }
 
-        let menu = statusMenu
+        let menu = NSMenu()
         menu.delegate = self
         menu.autoenablesItems = false
         stateItem.isEnabled = false
         menu.addItem(stateItem)
-        for item in [permissionItem, switchItem, settingsItem, hideIconItem] {
+        for item in [permissionItem, switchItem, settingsItem] {
             item.target = self
             menu.addItem(item)
         }
@@ -49,9 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         quitItem.target = NSApp
         menu.addItem(quitItem)
 
-        if UserDefaults.standard.object(forKey: iconVisibilityKey) as? Bool != false {
-            installMenuBarIcon()
-        }
+        // macOS decides whether the icon is shown: System Settings → Menu Bar.
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "LayoutHop")
+        statusItem.button?.toolTip = "LayoutHop"
+        statusItem.menu = menu
 
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(reloadSources),
@@ -100,7 +97,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     private func startIfAuthorized() {
         if !tap.isReady { tap.start() }
-        shortcutWindow?.updatePermissionButton(title: tap.isReady ? nil : tap.requiredAccess.menuTitle)
+        let isReady = tap.isReady
+        shortcutWindow?.updatePermissionButton(title: isReady ? nil : tap.requiredAccess.menuTitle)
+        watchForPermission(!isReady)
+    }
+
+    /// macOS does not notify the app when access is granted, and with the menu bar icon hidden
+    /// nothing else would retry. Check every few seconds, and only while the shortcut is not working.
+    private func watchForPermission(_ enabled: Bool) {
+        guard enabled != (permissionTimer != nil) else { return }
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+        guard enabled else { return }
+        let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+            self?.startIfAuthorized()
+        }
+        timer.tolerance = 1.5
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
     }
 
     @objc private func requestPermission() {
@@ -110,40 +124,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             if tap.isReady { return }
         }
         NSWorkspace.shared.open(access.settingsURL)
-    }
-
-    private func saveMenuBarVisibility(_ visible: Bool) {
-        UserDefaults.standard.set(visible, forKey: iconVisibilityKey)
-        shortcutWindow?.updateMenuBarVisibility(visible)
-    }
-
-    private func installMenuBarIcon() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.autosaveName = "LayoutHopMenuBarIcon"
-        item.behavior = [.removalAllowed]
-        item.button?.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "LayoutHop")
-        item.button?.toolTip = "LayoutHop"
-        item.menu = statusMenu
-        statusItem = item
-        statusVisibilityObservation = item.observe(\.isVisible, options: [.new]) { [weak self] item, _ in
-            self?.saveMenuBarVisibility(item.isVisible)
-        }
-    }
-
-    private func setMenuBarVisibility(_ visible: Bool) {
-        if visible {
-            if statusItem == nil { installMenuBarIcon() }
-            statusItem?.isVisible = true
-        } else if let item = statusItem {
-            statusVisibilityObservation = nil
-            statusItem = nil
-            NSStatusBar.system.removeStatusItem(item)
-        }
-        saveMenuBarVisibility(visible)
-    }
-
-    @objc private func hideMenuBarIcon() {
-        setMenuBarVisibility(false)
     }
 
     @objc private func reloadSources() {
@@ -165,10 +145,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if shortcutWindow == nil {
             let window = ShortcutWindow(shortcut: tap.shortcut)
             window.delegate = self
-            window.updateMenuBarVisibility(statusItem?.isVisible ?? false)
-            window.onMenuBarVisibilityChange = { [weak self] visible in
-                self?.setMenuBarVisibility(visible)
-            }
             window.onPermissionRequest = { [weak self] in
                 self?.requestPermission()
             }

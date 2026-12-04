@@ -116,7 +116,7 @@ struct ModifierGesture {
         return nil
     }
 
-    private static func heldModifiers(in flags: CGEventFlags) -> UInt64 {
+    static func heldModifiers(in flags: CGEventFlags) -> UInt64 {
         // macOS can also set the Fn flag on navigation and function key events.
         Shortcut.modifiers(in: flags) | flags.intersection(.maskSecondaryFn).rawValue
     }

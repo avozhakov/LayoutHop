@@ -36,23 +36,27 @@ final class KeyboardTap {
 
     var shortcut = Shortcut.initial {
         didSet {
-            modifierGesture = ModifierGesture()
-            if tapAccess == .inputMonitoring && !shortcut.isModifierOnly {
-                stop()
-            }
+            resetGesture()
+            // Modifier-only and ordinary shortcuts use different event masks and permissions.
+            if shortcut.isModifierOnly != oldValue.isModifierOnly { stop() }
         }
     }
     var isPaused = false {
         didSet {
             guard isPaused != oldValue else { return }
-            modifierGesture = ModifierGesture()
+            resetGesture()
             updateTap()
         }
     }
     var onShortcut: (() -> Void)?
 
+    /// Receives only the events the shortcut itself needs:
+    /// `flagsChanged` for a modifier-only shortcut, `keyDown`/`keyUp` for an ordinary one.
     private var port: CFMachPort?
-    private var tapAccess: Access?
+    /// Modifier-only shortcuts: receives the events that cancel a modifier tap
+    /// (keys, clicks, scrolling, media keys). It is enabled only while a modifier is held,
+    /// so typing, clicking and scrolling do not wake the app the rest of the time.
+    private var interruptPort: CFMachPort?
     private var modifierGesture = ModifierGesture()
     private var swallowedKeys = Set<UInt16>()
 
@@ -71,29 +75,22 @@ final class KeyboardTap {
             updateTap()
             return isReady
         }
+        stop()
         guard let access = authorizedAccess else { return false }
-        let events: [CGEventType] = [
-            .keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown,
-            .otherMouseDown, .scrollWheel
-        ]
-        let mask = events.reduce(CGEventMask(NX_SYSDEFINEDMASK)) { $0 | (1 << $1.rawValue) }
-        guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: access.options,
-            eventsOfInterest: mask,
-            callback: { _, type, event, context in
-                guard let context else { return Unmanaged.passUnretained(event) }
-                let tap = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
-                return tap.handle(type, event)
-            },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ), let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
-            return false
+        if shortcut.isModifierOnly {
+            port = makeTap([.flagsChanged], access)
+            interruptPort = makeTap(
+                [.keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel],
+                access, extraMask: CGEventMask(NX_SYSDEFINEDMASK)
+            )
+            if let interruptPort {
+                CGEvent.tapEnable(tap: interruptPort, enable: false)
+            } else {
+                stop()
+            }
+        } else {
+            port = makeTap([.keyDown, .keyUp], access)
         }
-        self.port = port
-        tapAccess = access
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         updateTap()
         return isReady
     }
@@ -110,10 +107,39 @@ final class KeyboardTap {
         return nil
     }
 
+    private func makeTap(
+        _ events: [CGEventType], _ access: Access, extraMask: CGEventMask = 0
+    ) -> CFMachPort? {
+        let mask = events.reduce(extraMask) { $0 | (1 << $1.rawValue) }
+        guard let port = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: access.options,
+            eventsOfInterest: mask,
+            callback: { _, type, event, context in
+                guard let context else { return Unmanaged.passUnretained(event) }
+                let tap = Unmanaged<KeyboardTap>.fromOpaque(context).takeUnretainedValue()
+                return tap.handle(type, event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else { return nil }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+            CFMachPortInvalidate(port)
+            return nil
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        return port
+    }
+
     private func stop() {
-        if let port { CFMachPortInvalidate(port) }
+        // Invalidating a port also removes its run loop source.
+        for port in [port, interruptPort] {
+            if let port { CFMachPortInvalidate(port) }
+        }
         port = nil
-        tapAccess = nil
+        interruptPort = nil
+        modifierGesture = ModifierGesture()
+        swallowedKeys.removeAll()
     }
 
     private func updateTap() {
@@ -123,6 +149,30 @@ final class KeyboardTap {
         if CGEvent.tapIsEnabled(tap: port) != shouldEnable {
             CGEvent.tapEnable(tap: port, enable: shouldEnable)
         }
+        updateInterruptTap()
+    }
+
+    private func updateInterruptTap() {
+        guard let interruptPort, CFMachPortIsValid(interruptPort) else { return }
+        let shouldEnable = !isPaused && modifierGesture.isTracking
+        if CGEvent.tapIsEnabled(tap: interruptPort) != shouldEnable {
+            CGEvent.tapEnable(tap: interruptPort, enable: shouldEnable)
+        }
+    }
+
+    private func resetGesture() {
+        modifierGesture = ModifierGesture()
+        updateInterruptTap()
+    }
+
+    /// The interrupt tap and the main tap deliver events independently, so an event generated right after
+    /// the modifiers are released can arrive before that release. macOS does this on every Fn tap:
+    /// it sends a Globe key press (key code 179) at the moment Fn is released.
+    /// Only an event made while a modifier was still held cancels the gesture.
+    private func interruptGesture(by event: CGEvent) {
+        guard modifierGesture.isTracking, ModifierGesture.heldModifiers(in: event.flags) != 0 else { return }
+        modifierGesture.interrupt()
+        updateInterruptTap()
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -131,34 +181,40 @@ final class KeyboardTap {
             modifierGesture = ModifierGesture()
             swallowedKeys.removeAll()
             updateTap()
-        case .keyDown:
-            modifierGesture.interrupt()
-            if suppressKeyDown(event) { return nil }
-        case .keyUp:
-            modifierGesture.interrupt()
-            if !swallowedKeys.isEmpty && swallowedKeys.remove(keyCode(of: event)) != nil {
-                if isPaused { updateTap() }
-                return nil
-            }
         case .flagsChanged:
             if !isPaused && shortcut.isModifierOnly &&
                 modifierGesture.flagsChanged(code: keyCode(of: event), flags: event.flags) == shortcut {
                 trigger()
             }
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
-            modifierGesture.interrupt()
+            updateInterruptTap()
+        case .keyDown:
+            if shortcut.isModifierOnly {
+                interruptGesture(by: event)
+            } else if suppressKeyDown(event) {
+                return nil
+            }
+        case .keyUp:
+            if shortcut.isModifierOnly {
+                interruptGesture(by: event)
+            } else if !swallowedKeys.isEmpty && swallowedKeys.remove(keyCode(of: event)) != nil {
+                if isPaused { updateTap() }
+                return nil
+            }
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            interruptGesture(by: event)
+        case .scrollWheel:
+            // Momentum scrolling continues after the fingers leave the trackpad: it is not a new action.
+            if event.getIntegerValueField(.scrollWheelEventMomentumPhase) == 0 { interruptGesture(by: event) }
         default:
             if modifierGesture.isTracking && type.rawValue == UInt32(NX_SYSDEFINED),
                let appEvent = NSEvent(cgEvent: event), appEvent.isMediaKeyEvent {
-                modifierGesture.interrupt()
+                interruptGesture(by: event)
             }
         }
         return Unmanaged.passUnretained(event)
     }
 
     private func suppressKeyDown(_ event: CGEvent) -> Bool {
-        // Modifier-only shortcuts never swallow key events.
-        guard !swallowedKeys.isEmpty || (!isPaused && !shortcut.isModifierOnly) else { return false }
         let code = keyCode(of: event)
         if swallowedKeys.contains(code) {
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return true }
