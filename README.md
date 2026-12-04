@@ -39,7 +39,7 @@ macOS handles Caps Lock and media keys. Secure input can temporarily suspend the
 
 ## Hide the menu bar icon
 
-macOS controls whether the icon is shown. On macOS 26 or later, turn off LayoutHop under **System Settings → Menu Bar → Allow in the Menu Bar**, then quit and reopen LayoutHop: macOS applies this switch only when the app starts. The shortcut keeps working in the background. To open settings while the icon is hidden, open LayoutHop from Finder again while the app is running.
+macOS controls whether the icon is shown. On macOS 26 or later, turn off LayoutHop under **System Settings → Menu Bar → Allow in the Menu Bar**. The shortcut keeps working in the background. To open settings while the icon is hidden, open LayoutHop from Finder again while the app is running.
 
 ## Project structure
 
