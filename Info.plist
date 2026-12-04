@@ -7,7 +7,7 @@
     <key>CFBundleExecutable</key>
     <string>LayoutHop</string>
     <key>CFBundleIdentifier</key>
-    <string>local.changelang.app</string>
+    <string>app.layouthop</string>
     <key>CFBundleIconFile</key>
     <string>LayoutHop.icns</string>
     <key>CFBundleInfoDictionaryVersion</key>
