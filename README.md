@@ -12,7 +12,7 @@ You need macOS 13 or later and the Xcode Command Line Tools (`xcode-select --ins
 bash build.sh
 ```
 
-Move `build/LayoutHop.app` to `/Applications` and open it. Quit the running copy before updating.
+Move `build.noindex/LayoutHop.app` to `/Applications` and open it. Quit the running copy before updating.
 
 By default the app gets an ad-hoc signature, which changes with every build. macOS then stops recognizing the permission you granted earlier: LayoutHop still looks enabled in **Privacy & Security**, but the shortcut does not work. Remove LayoutHop from the list with **−** and grant the permission again. To keep permissions across rebuilds, create a code signing certificate once in **Keychain Access → Certificate Assistant → Create a Certificate…** (type **Code Signing**) and build with its name:
 

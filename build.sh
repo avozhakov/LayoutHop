@@ -3,7 +3,9 @@ set -euo pipefail
 
 project=$(cd "$(dirname "$0")" && pwd)
 product=LayoutHop
-output="$project/build"
+# Spotlight skips folders named *.noindex. When it indexes a built copy, macOS registers that copy too,
+# and System Settings → Menu Bar can then attach LayoutHop to the wrong copy and hide its icon.
+output="$project/build.noindex"
 mkdir -p "$output"
 stage=$(mktemp -d "$output/.stage.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
